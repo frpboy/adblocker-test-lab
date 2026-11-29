@@ -58,8 +58,9 @@ test('sparse failures are qualified, not read as network-level filtering', () =>
   assert.equal(r.state, 'few_unreachable');
   assert.equal(r.unreachable, 1);
   assert.match(r.title, /1 of 10/);
-  assert.match(r.body, /says little about network-level filtering/);
-  assert.match(r.body, /server problem is at least as likely/);
+  assert.match(r.body, /not enough evidence to read this as network-level filtering/);
+  assert.match(r.body, /cause of each failure is unknown/);
+  assert.doesNotMatch(r.body, /at least as likely|more likely|probably/);
   assert.doesNotMatch(r.body, /can produce this pattern/);
   // Exactly half is not a majority either.
   const half = summarizeReachability({ probes: probes(['REQUEST_FAILED_CAUSE_UNKNOWN', 'REQUEST_FAILED_CAUSE_UNKNOWN', 'ALLOWED', 'ALLOWED']), controls: controls([true, true, true]) });
