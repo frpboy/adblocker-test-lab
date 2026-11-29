@@ -73,7 +73,7 @@ export default function NavigationRibbon({
             className={`px-3 min-h-10 rounded-sm border flex items-center gap-2 tabular-nums ${subSurface}`}
             title={`Test-probe score, from up to ${scoreSummary.maxScoredTests} scored test probes.`}
           >
-            <span className={muted}>Score</span>
+            <span className={muted}>Test-probe score</span>
             {hasScore ? (
               <span>
                 <strong className="font-bold">{scoreSummary.overallScore}</strong>

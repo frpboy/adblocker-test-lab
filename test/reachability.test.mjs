@@ -42,13 +42,42 @@ const probes = (statuses) => statuses.map((status, i) => ({ id: `P${i}`, name: `
 const controls = (reached) => reached.map((r, i) => ({ id: `C${i}`, host: `c${i}.test`, reached: r }));
 
 test('failures are only summarised against reachable controls, with no cause claimed', () => {
-  const r = summarizeReachability({ probes: probes(['REQUEST_FAILED_CAUSE_UNKNOWN', 'REQUEST_FAILED_CAUSE_UNKNOWN', 'ALLOWED', 'ALLOWED', 'INCONCLUSIVE']), controls: controls([true, true, true]) });
+  const r = summarizeReachability({ probes: probes(['REQUEST_FAILED_CAUSE_UNKNOWN', 'REQUEST_FAILED_CAUSE_UNKNOWN', 'REQUEST_FAILED_CAUSE_UNKNOWN', 'ALLOWED', 'ALLOWED', 'INCONCLUSIVE']), controls: controls([true, true, true]) });
   assert.equal(r.state, 'some_unreachable');
-  assert.equal(r.unreachable, 2);
-  assert.equal(r.measured, 4);
-  assert.match(r.title, /2 of 4/);
+  assert.equal(r.unreachable, 3);
+  assert.equal(r.measured, 5);
+  assert.match(r.title, /3 of 5/);
   assert.match(r.body, /cannot tell which/);
   assert.doesNotMatch(r.body, /DNS is (on|working)|your blocker (is|was) (working|active)/i);
+});
+
+test('sparse failures are qualified, not read as network-level filtering', () => {
+  // One failure among ten answers with healthy controls: too weak to suggest filtering.
+  const statuses = ['REQUEST_FAILED_CAUSE_UNKNOWN', ...Array.from({ length: 9 }, () => 'ALLOWED')];
+  const r = summarizeReachability({ probes: probes(statuses), controls: controls([true, true, true]) });
+  assert.equal(r.state, 'few_unreachable');
+  assert.equal(r.unreachable, 1);
+  assert.match(r.title, /1 of 10/);
+  assert.match(r.body, /says little about network-level filtering/);
+  assert.match(r.body, /server problem is at least as likely/);
+  assert.doesNotMatch(r.body, /can produce this pattern/);
+  // Exactly half is not a majority either.
+  const half = summarizeReachability({ probes: probes(['REQUEST_FAILED_CAUSE_UNKNOWN', 'REQUEST_FAILED_CAUSE_UNKNOWN', 'ALLOWED', 'ALLOWED']), controls: controls([true, true, true]) });
+  assert.equal(half.state, 'few_unreachable');
+});
+
+test('mixed results with a majority unreachable keep the filtering pattern', () => {
+  const statuses = [...Array.from({ length: 6 }, () => 'REQUEST_FAILED_CAUSE_UNKNOWN'), ...Array.from({ length: 4 }, () => 'ALLOWED')];
+  const r = summarizeReachability({ probes: probes(statuses), controls: controls([true, true, true]) });
+  assert.equal(r.state, 'some_unreachable');
+  assert.match(r.title, /6 of 10/);
+});
+
+test('control failure keeps even a full sweep of failures not interpretable', () => {
+  const statuses = Array.from({ length: 10 }, () => 'REQUEST_FAILED_CAUSE_UNKNOWN');
+  const r = summarizeReachability({ probes: probes(statuses), controls: controls([true, false, false]) });
+  assert.equal(r.state, 'controls_failed');
+  assert.match(r.body, /say nothing/);
 });
 
 test('failed controls make the third-party result not interpretable', () => {
@@ -82,7 +111,7 @@ test('a slow control fetch that never answers is a timeout, and a user abort is 
 });
 
 test('timeout uncertainty is stated whenever failures are shown', () => {
-  const probes = Array.from({ length: 4 }, (_, i) => ({ id: `E${i}`, name: `E${i}`, status: i < 2 ? 'REQUEST_FAILED_CAUSE_UNKNOWN' : 'ALLOWED' }));
+  const probes = Array.from({ length: 4 }, (_, i) => ({ id: `E${i}`, name: `E${i}`, status: i < 3 ? 'REQUEST_FAILED_CAUSE_UNKNOWN' : 'ALLOWED' }));
   const good = [{ reached: true }, { reached: true }, { reached: true }];
   const r = summarizeReachability({ probes, controls: good, timeoutMs: 2500 });
   assert.equal(r.state, 'some_unreachable');

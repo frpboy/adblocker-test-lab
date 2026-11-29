@@ -126,6 +126,17 @@ export function summarizeReachability({ probes = [], controls, cancelled = false
       body: `${controlsReached} of ${controlsTotal} control servers answered too. A content blocker can still answer a request with a stand-in, so this does not show that nothing was filtered.`
     };
   }
+  // Only read the network-filtering pattern when MOST of the measured ad and tracker
+  // servers were unreachable while the controls answered. One or two sparse failures
+  // among many answers say little: a server problem is at least as likely.
+  if (unreachableList.length * 2 <= measured.length) {
+    return {
+      ...base,
+      state: 'few_unreachable',
+      title: `Third-party servers: ${unreachableList.length} of ${measured.length} ad and tracker servers could not be reached`,
+      body: `Most ad and tracker servers answered, and ${controlsReached} of ${controlsTotal} ordinary control servers answered too. With so few failures, this says little about network-level filtering: a server problem is at least as likely.${timeoutNote} It is not part of the score.`
+    };
+  }
   return {
     ...base,
     state: 'some_unreachable',

@@ -221,6 +221,18 @@ test('no network note without the pattern: missing controls, cancelled run, or n
   assert.equal(buildNetworkNote({ resultsMap: reached, registry: reg, lastRun: { testIds: reg.map((t) => t.id), controls } }), null);
   // Probes from an earlier run do not leak into a later run that did not execute them.
   assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: ['DSP-01'], controls } }), null);
+  // Sparse failures: one unreachable of ten with healthy controls is not the pattern.
+  const sparseReg = Array.from({ length: 10 }, (_, i) => ({ id: `E${i}`, metricGroup: 'EXPLORATORY_PROBE' }));
+  const sparse = {};
+  sparseReg.forEach((t, i) => { sparse[t.id] = { status: i === 0 ? 'REQUEST_FAILED_CAUSE_UNKNOWN' : 'ALLOWED' }; });
+  assert.equal(buildNetworkNote({ resultsMap: sparse, registry: sparseReg, lastRun: { testIds: sparseReg.map((t) => t.id), controls } }), null);
+  // Healthy controls are required: two of three controls down makes failures uninterpretable.
+  const weakControls = [
+    { id: 'c1', host: 'one.example', reached: true },
+    { id: 'c2', host: 'two.example', reached: false },
+    { id: 'c3', host: 'three.example', reached: false }
+  ];
+  assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: reg.map((t) => t.id), controls: weakControls } }), null);
 });
 
 test('unmeasured entries keep the specific recorded outcome after the generic reason', () => {
