@@ -43,6 +43,7 @@ import { saveResults, loadResults, clearResults } from './src/lab/result-store.j
 import { PROBE_FETCH_OPTIONS, runControls } from './src/lab/reachability.js';
 import { recordVisitAndLoad, recordTestRun } from './src/lab/site-counter.js';
 import { plainTestName } from './src/lab/plain-language.js';
+import { buildNetworkNote } from './src/lab/run-summary.js';
 import { waitForFrame } from './src/lab/frame-wait.js';
 
 export const APP_VERSION = '4.1.0';
@@ -3746,6 +3747,12 @@ export default function App() {
       TEST_REGISTRY.filter((t) => QUICK_SCAN_IDS.includes(t.id)),
     []
   );
+  // Neutral network-filtering note for the score surfaces, derived from the last
+  // run's third-party probes and control servers. Null when the pattern is absent.
+  const networkNote = useMemo(
+    () => buildNetworkNote({ resultsMap, registry: TEST_REGISTRY, lastRun }),
+    [resultsMap, lastRun]
+  );
   const terminalResults = Object.values(resultsMap).filter((result) =>
     [
       RESULT_STATUS.BLOCKED,
@@ -3858,6 +3865,7 @@ export default function App() {
             setActiveTab={setActiveTab}
             envDiagnostics={envDiagnostics}
             scoreSummary={scoreSummary}
+            networkNote={networkNote}
             resultsMap={resultsMap}
             surface={surface}
             subSurface={subSurface}
@@ -3874,6 +3882,7 @@ export default function App() {
             handleCancelRun={handleCancelRun}
             runProgress={runProgress}
             scoreSummary={scoreSummary}
+            networkNote={networkNote}
             resultsMap={resultsMap}
             fixtureServerStatus={fixtureServerStatus}
             testRegistry={TEST_REGISTRY}

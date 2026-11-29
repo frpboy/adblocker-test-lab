@@ -11,6 +11,37 @@ const UNMEASURED_REASONS = {
   CANCELLED: 'The run was stopped before this test finished.'
 };
 
+// Short neutral note for the score surfaces when a run shows the network-filtering
+// pattern (most ad and tracker servers unreachable while ordinary control servers
+// answered). Never says a blocker caused it, and never names a product.
+export function networkNoteFromReachability(reachability) {
+  if (!reachability || reachability.state !== 'some_unreachable') return null;
+  return {
+    title: 'Signs of network-level filtering in this run',
+    body:
+      `${reachability.unreachable} of ${reachability.measured} ad and tracker servers could not be reached ` +
+      `while ${reachability.controlsReached} of ${reachability.controlsTotal} ordinary control servers answered. ` +
+      'A DNS filter, VPN, firewall or request-blocking extension can cause this. This page cannot tell which one, ' +
+      'and cannot rule out a server problem. The test-probe score does not measure this kind of filtering.'
+  };
+}
+
+// Same note, computed from stored results for surfaces that do not build a full run summary.
+export function buildNetworkNote({ resultsMap = {}, registry = [], lastRun } = {}) {
+  const inRun = new Set(lastRun?.testIds || []);
+  const probes = registry
+    .filter((t) => t.metricGroup === 'EXPLORATORY_PROBE' && inRun.has(t.id) && resultsMap[t.id]?.status)
+    .map((t) => ({ id: t.id, name: plainTestName(t), status: resultsMap[t.id].status }));
+  return networkNoteFromReachability(
+    summarizeReachability({
+      probes,
+      controls: lastRun?.controls,
+      cancelled: Boolean(lastRun?.cancelled),
+      timeoutMs: lastRun?.timeoutMs
+    })
+  );
+}
+
 // One verdict, shared by the Results screen, the run summary, and the share card.
 export function scoreVerdict(scoreSummary) {
   const { overallScore, eligibleTotalTests, maxScoredTests, passedCount, failedCount } = scoreSummary;
@@ -70,13 +101,16 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
   const allowed = scored.filter((t) => statusOf(t) === 'ALLOWED').map(item);
   const unmeasured = tests
     .filter((t) => UNMEASURED_REASONS[statusOf(t)])
-    .map((t) => ({
-      ...item(t),
-      reason:
+    .map((t) => {
+      const base = item(t);
+      const generic =
         t.id === 'TRK-03'
           ? 'A page can see that a beacon was queued, not whether it arrived, so this check cannot give a clear answer in any browser.'
-          : UNMEASURED_REASONS[statusOf(t)]
-    }));
+          : UNMEASURED_REASONS[statusOf(t)];
+      // The specific recorded outcome travels with the generic reason, so an unclear
+      // result is diagnosable from the summary alone (the HTML export already carries it).
+      return { ...base, reason: base.outcome ? `${generic} Detail: ${base.outcome}` : generic };
+    });
 
   const privacyOn = privacy.filter((t) => statusOf(t) === 'SIGNAL_ACTIVE').map(item);
   const privacyOff = privacy.filter((t) => statusOf(t) === 'SIGNAL_INACTIVE').map(item);
@@ -165,6 +199,7 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
     otherUnmeasured,
     scoredFilteringSeen,
     reachability,
+    networkNote: networkNoteFromReachability(reachability),
     privacyOn,
     privacyOff,
     extraFailed,

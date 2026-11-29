@@ -23,6 +23,7 @@ export default function OverviewView({
   setActiveTab,
   envDiagnostics,
   scoreSummary,
+  networkNote = null,
   surface,
   subSurface,
   muted,
@@ -73,6 +74,11 @@ export default function OverviewView({
                 {scoreSummary.eligibleTotalTests} of {scoreSummary.maxScoredTests} scored tests.
                 {partial && ' Run the full test before relying on this number.'}
               </p>
+              {networkNote && (
+                <p className="mt-2 text-sm leading-relaxed">
+                  <strong className="font-semibold">{networkNote.title}.</strong> {networkNote.body}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('results')}

@@ -74,6 +74,11 @@ export const TestRow = React.memo(function TestRow({
       <td className="py-2.5 px-3">
         <span className="block font-medium leading-snug">{plainTestName(t)}</span>
         <span className={`block font-mono text-xs mt-0.5 ${muted}`}>{t.id}</span>
+        {t.metricGroup !== 'AD_TRACKER_BLOCKING' && (
+          // The Type column is hidden below md, so without this tag an unscored check
+          // looks identical to a scored test on a phone.
+          <span className={`block text-xs mt-0.5 md:hidden ${muted}`}>{GROUP_LABELS[t.metricGroup]}, never counted in the score</span>
+        )}
       </td>
       <td className={`py-2.5 px-2 whitespace-nowrap hidden md:table-cell text-xs ${muted}`}>{GROUP_LABELS[t.metricGroup]}</td>
       <td className="py-2.5 px-2">
@@ -115,6 +120,7 @@ export default function ResultsWorkbenchView({
   handleCancelRun,
   runProgress,
   scoreSummary,
+  networkNote = null,
   resultsMap,
   testRegistry,
   coreBlockingTests,
@@ -266,6 +272,12 @@ export default function ResultsWorkbenchView({
           )}
           <h2 className="mt-6 text-2xl font-bold tracking-[-0.02em]">{verdictTitle}</h2>
           <p className={`mt-2 text-base leading-relaxed max-w-prose ${muted}`}>{verdictBody}</p>
+          {hasScore && networkNote && (
+            <div className={`mt-4 rounded-sm border p-4 max-w-prose ${subSurface}`}>
+              <h3 className="text-sm font-bold">{networkNote.title}</h3>
+              <p className={`mt-1 text-sm leading-relaxed ${muted}`}>{networkNote.body}</p>
+            </div>
+          )}
           {hasScore && (
             <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm tabular-nums">
               <li><span aria-hidden="true">{'✓'} </span><strong className="font-semibold">{scoreSummary.passedCount}</strong> blocked</li>
@@ -539,7 +551,9 @@ export default function ResultsWorkbenchView({
                 </button>
               </div>
             ) : (
-              <div className="max-h-[640px] overflow-y-auto">
+              // Result chips can make the table wider than a phone viewport; without
+              // horizontal scroll the Run buttons are clipped (seen at 392px).
+              <div className="max-h-[640px] overflow-auto">
                 <table className="w-full text-left border-collapse">
                   <thead className={`sticky top-0 z-10 border-b text-xs ${subSurface} ${muted}`}>
                     <tr>
