@@ -3,6 +3,7 @@ import { Search, Download, Copy, Check, RotateCcw, X } from 'lucide-react';
 import RunSummary from './RunSummary.jsx';
 import ComparePanel from './ComparePanel.jsx';
 import { scoreVerdict } from '../lab/run-summary.js';
+import { summarizeReachability } from '../lab/reachability.js';
 import {
   plainTestName,
   statusLabel,
@@ -34,7 +35,8 @@ export function StatusBadge({ status, darkMode, RESULT_STATUS, metricGroup }) {
     : 'bg-transparent text-slate-600 border-slate-300 border-dashed';
 
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-semibold border whitespace-nowrap ${tone || neutral}`}>
+    // Chips may wrap: with nowrap the results table outgrows a phone viewport and clips actions.
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-semibold border whitespace-normal leading-snug ${tone || neutral}`}>
       {status === RESULT_STATUS.RUNNING ? 'Running…' : statusLabel(status, metricGroup)}
     </span>
   );
@@ -120,7 +122,7 @@ export default function ResultsWorkbenchView({
   handleCancelRun,
   runProgress,
   scoreSummary,
-  networkNote = null,
+  lastRunReachability = null,
   resultsMap,
   testRegistry,
   coreBlockingTests,
@@ -172,6 +174,9 @@ export default function ResultsWorkbenchView({
   restoredFromEarlierVisit = false,
   onClearResults = () => {}
 }) {
+
+  // Fallback when the parent has not computed one (for example no stored run).
+  const reachability = lastRunReachability || summarizeReachability({});
 
   const isFiltered = groupFilter !== 'ALL' || statusFilter !== 'ALL' || sectionFilter !== 'ALL' || searchQuery.trim() !== '';
   const resetAllFilters = () => {
@@ -229,35 +234,34 @@ export default function ResultsWorkbenchView({
       )}
 
       {/* Score: the one focal point of this screen. Coverage is stated before the number. */}
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" aria-labelledby="score-title">
-        <div className={`p-5 sm:p-7 rounded-sm border ${surface}`}>
+      <section className="grid gap-4 lg:grid-cols-3" aria-labelledby="score-title">
+        <div className={`p-5 sm:p-6 rounded-sm border ${surface}`}>
           <h1 id="score-title" className={`text-sm font-semibold ${muted}`}>
-            Test-probe score
+            Test-probe score <span className="font-normal">(same-site probes)</span>
           </h1>
-          <p className="mt-2 text-sm">
+          <p className="mt-1 text-sm">
             {hasScore
-              ? `Based on ${scoreSummary.eligibleTotalTests} of ${scoreSummary.maxScoredTests} scored tests`
+              ? `${scoreSummary.eligibleTotalTests} of ${scoreSummary.maxScoredTests} scored tests measured`
               : `Up to ${scoreSummary.maxScoredTests} tests count toward this score`}
           </p>
-          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
+          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
             {hasScore ? (
               <>
-                <span className="text-7xl sm:text-8xl font-bold tracking-[-0.05em] leading-none">{scoreSummary.overallScore}</span>
-                <span className={`text-2xl ${muted}`}>/100</span>
+                <span className="text-5xl font-bold tracking-[-0.04em] leading-none">{scoreSummary.overallScore}</span>
+                <span className={`text-xl ${muted}`}>/100</span>
               </>
             ) : (
-              <span className="text-3xl font-bold tracking-[-0.02em]">Not run yet</span>
+              <span className="text-2xl font-bold tracking-[-0.02em]">Not run yet</span>
             )}
           </div>
           {hasScore && (
-            // Score bar (DESIGN.md: the score gets real presence). Ink fill, orange end mark.
             <div
               role="meter"
               aria-label="Test-probe score"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={scoreSummary.overallScore}
-              className="mt-4 relative h-3 max-w-xl rounded-sm bg-[#e2dbcd] dark:bg-[#2b3b45]"
+              className="mt-3 relative h-2 max-w-xl rounded-sm bg-[#e2dbcd] dark:bg-[#2b3b45]"
             >
               <div
                 className="absolute inset-y-0 left-0 rounded-sm bg-[#24373f] dark:bg-[#edf2ee]"
@@ -270,16 +274,8 @@ export default function ResultsWorkbenchView({
               />
             </div>
           )}
-          <h2 className="mt-6 text-2xl font-bold tracking-[-0.02em]">{verdictTitle}</h2>
-          <p className={`mt-2 text-base leading-relaxed max-w-prose ${muted}`}>{verdictBody}</p>
-          {hasScore && networkNote && (
-            <div className={`mt-4 rounded-sm border p-4 max-w-prose ${subSurface}`}>
-              <h3 className="text-sm font-bold">{networkNote.title}</h3>
-              <p className={`mt-1 text-sm leading-relaxed ${muted}`}>{networkNote.body}</p>
-            </div>
-          )}
           {hasScore && (
-            <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm tabular-nums">
+            <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-sm tabular-nums">
               <li><span aria-hidden="true">{'✓'} </span><strong className="font-semibold">{scoreSummary.passedCount}</strong> blocked</li>
               <li><span aria-hidden="true">{'◐'} </span><strong className="font-semibold">{scoreSummary.partialCount}</strong> partial</li>
               <li><span aria-hidden="true">{'✕'} </span><strong className="font-semibold">{scoreSummary.failedCount}</strong> got through</li>
@@ -288,24 +284,110 @@ export default function ResultsWorkbenchView({
               </li>
             </ul>
           )}
-          {hasScore && Array.isArray(scoreSummary.evidenceGroups) && scoreSummary.evidenceGroups.length > 0 && (
-            <div className="mt-6" data-testid="evidence-groups">
-              <h3 className={`text-sm font-semibold ${muted}`}>What the score is made of</h3>
-              <ul className="mt-2 space-y-2 text-sm">
-                {scoreSummary.evidenceGroups.map((g) => (
-                  <li key={g.id} className="flex flex-wrap items-baseline justify-between gap-x-4">
-                    <span><strong className="font-semibold">{g.label}</strong> <span className={muted}>({g.scored} {g.scored === 1 ? 'test' : 'tests'})</span></span>
-                    <span className="tabular-nums">
-                      {g.blocked} blocked, {g.partial} partial, {g.allowed} got through{g.unmeasured > 0 ? `, ${g.unmeasured} not measured` : ''}
-                      {g.share !== null ? <span className={muted}>{` · ${g.share}%`}</span> : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className={`mt-3 text-xs leading-relaxed max-w-prose ${muted}`}>
-                The headline number is a weighted average of {scoreSummary.categoryBreakdown.filter((c) => c.eligibleCount > 0).length} categories (weights in Settings), so it is not simply blocked tests divided by all tests. The probes are made-up ad-like paths and page elements on this site; no real ads are loaded. A "partial" means one of two signals was seen (for example an element hidden but its request not stopped). A DNS or network-level blocker cannot hide page elements or match these paths, so it is not fairly measured here.
+          {hasScore && <p className="mt-3 text-sm font-semibold">{verdictTitle}.</p>}
+          {hasScore && (
+            <details className="mt-1">
+              <summary className={`min-h-10 inline-flex items-center cursor-pointer select-none text-sm font-semibold underline underline-offset-4 text-[#a9431c] dark:text-[#f08a5d] ${focusRing}`}>
+                What this score means
+              </summary>
+              <p className={`mt-2 text-sm leading-relaxed max-w-prose ${muted}`}>{verdictBody}</p>
+              {Array.isArray(scoreSummary.evidenceGroups) && scoreSummary.evidenceGroups.length > 0 && (
+                <div className="mt-4" data-testid="evidence-groups">
+                  <h3 className={`text-sm font-semibold ${muted}`}>What the score is made of</h3>
+                  <ul className="mt-2 space-y-2 text-sm">
+                    {scoreSummary.evidenceGroups.map((g) => (
+                      <li key={g.id} className="flex flex-wrap items-baseline justify-between gap-x-4">
+                        <span><strong className="font-semibold">{g.label}</strong> <span className={muted}>({g.scored} {g.scored === 1 ? 'test' : 'tests'})</span></span>
+                        <span className="tabular-nums">
+                          {g.blocked} blocked, {g.partial} partial, {g.allowed} got through{g.unmeasured > 0 ? `, ${g.unmeasured} not measured` : ''}
+                          {g.share !== null ? <span className={muted}>{` · ${g.share}%`}</span> : null}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className={`mt-3 text-xs leading-relaxed max-w-prose ${muted}`}>
+                    The headline number is a weighted average of {scoreSummary.categoryBreakdown.filter((c) => c.eligibleCount > 0).length} categories (weights in Settings), so it is not simply blocked tests divided by all tests. The probes are made-up ad-like paths and page elements on this site; no real ads are loaded. A "partial" means one of two signals was seen (for example an element hidden but its request not stopped). A DNS or network-level blocker cannot hide page elements or match these paths, so it is not fairly measured here.
+                  </p>
+                </div>
+              )}
+            </details>
+          )}
+        </div>
+
+        <div className={`p-5 sm:p-6 rounded-sm border ${surface}`} aria-labelledby="network-title">
+          <h2 id="network-title" className={`text-sm font-semibold ${muted}`}>
+            Network reachability <span className="font-normal">(never scored)</span>
+          </h2>
+          {reachability.state === 'some_unreachable' ? (
+            <>
+              <p className="mt-2 flex items-baseline gap-2 tabular-nums">
+                <span className="text-5xl font-bold tracking-[-0.04em] leading-none">{reachability.unreachable}</span>
+                <span className={`text-xl ${muted}`}>/ {reachability.measured} not reached</span>
               </p>
-            </div>
+              <p className="mt-3 text-sm leading-relaxed">
+                Ad and tracker servers could not be reached while {reachability.controlsReached} of {reachability.controlsTotal} ordinary control servers answered in the same run.
+              </p>
+              <p className={`mt-2 text-sm leading-relaxed ${muted}`}>
+                Consistent with network-level filtering, such as a DNS filter, VPN, firewall or request-blocking extension. This page cannot tell which one, and cannot rule out a server problem.
+              </p>
+            </>
+          ) : reachability.state === 'none_unreachable' ? (
+            <>
+              <p className="mt-2 flex items-baseline gap-2 tabular-nums">
+                <span className="text-5xl font-bold tracking-[-0.04em] leading-none">{reachability.reached}</span>
+                <span className={`text-xl ${muted}`}>/ {reachability.measured} answered</span>
+              </p>
+              <p className={`mt-3 text-sm leading-relaxed ${muted}`}>
+                {reachability.controlsReached} of {reachability.controlsTotal} control servers answered too. A content blocker can still answer a request with a stand-in, so this does not show that nothing was filtered.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-sm font-semibold">{reachability.title}</p>
+              <p className={`mt-2 text-sm leading-relaxed ${muted}`}>{reachability.body}</p>
+            </>
+          )}
+          {(reachability.state === 'some_unreachable' || reachability.state === 'none_unreachable') && (
+            <details className="mt-3">
+              <summary className={`min-h-10 inline-flex items-center cursor-pointer select-none text-sm font-semibold underline underline-offset-4 text-[#a9431c] dark:text-[#f08a5d] ${focusRing}`}>
+                Server-by-server detail
+              </summary>
+              <div className={`mt-2 space-y-3 text-sm leading-relaxed ${muted}`}>
+                {reachability.unreachableList.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-bold text-current">Could not be reached (cause unknown)</h3>
+                    <ul className="mt-1 list-disc pl-5 space-y-0.5">
+                      {reachability.unreachableList.map((p) => (
+                        <li key={p.id}>{p.name} <span className="font-mono text-xs">{p.id}</span></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {reachability.reachedList.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-bold text-current">Answered (a blocker may have answered with a stand-in)</h3>
+                    <ul className="mt-1 list-disc pl-5 space-y-0.5">
+                      {reachability.reachedList.map((p) => (
+                        <li key={p.id}>{p.name} <span className="font-mono text-xs">{p.id}</span></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {Array.isArray(lastRun?.controls) && lastRun.controls.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-bold text-current">Control servers (ordinary sites)</h3>
+                    <ul className="mt-1 list-disc pl-5 space-y-0.5">
+                      {lastRun.controls.map((c) => (
+                        <li key={c.id}>{c.host}: {c.reached ? `answered${Number.isFinite(c.ms) ? ` in ${c.ms} ms` : ''}` : 'could not be reached'}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {lastRun?.timeoutMs ? (
+                  <p className="text-xs">A request that takes longer than {Math.round(lastRun.timeoutMs / 100) / 10} seconds counts as not reached, so a slow connection can look the same.</p>
+                ) : null}
+              </div>
+            </details>
           )}
         </div>
 
@@ -326,6 +408,7 @@ export default function ResultsWorkbenchView({
           </button>
         </div>
       </section>
+
 
       {!isActiveRun && (
         <RunSummary
@@ -419,10 +502,12 @@ export default function ResultsWorkbenchView({
         <div className={`p-3 rounded-sm border space-y-3 ${surface}`}>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Test type">
             {[
-              { id: 'ALL', label: `All (${testRegistry.length})` },
+              // Scored first: it is the default view, so the list opens on the tests
+              // that make the score; extra diagnostics are their own tabs.
               { id: metricGroups.AD_TRACKER_BLOCKING, label: `Scored (${coreBlockingTests.length})` },
               { id: metricGroups.PRIVACY_SIGNAL, label: `Privacy (${privacySignalTests.length})` },
-              { id: metricGroups.EXPLORATORY_PROBE, label: `Extra checks (${exploratoryTests.length})` }
+              { id: metricGroups.EXPLORATORY_PROBE, label: `Extra checks (${exploratoryTests.length})` },
+              { id: 'ALL', label: `All (${testRegistry.length})` }
             ].map((g) => (
               <button key={g.id} type="button" onClick={() => setGroupFilter(g.id)} aria-pressed={groupFilter === g.id} className={pill(groupFilter === g.id)}>
                 {g.label}
@@ -538,7 +623,9 @@ export default function ResultsWorkbenchView({
           <div className={`lg:col-span-7 border rounded-sm overflow-hidden ${surface}`}>
             <div className={`px-3 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-sm ${subSurface}`}>
               <span className="font-semibold" aria-live="polite">
-                {filteredTests.length === testRegistry.length ? `${filteredTests.length} tests` : `${filteredTests.length} of ${testRegistry.length} tests`}
+                {filteredTests.length === testRegistry.length
+                  ? `${filteredTests.length} tests`
+                  : `${filteredTests.length} of ${testRegistry.length} tests${groupFilter !== 'ALL' ? `, ${({ AD_TRACKER_BLOCKING: 'scored only', PRIVACY_SIGNAL: 'privacy only', EXPLORATORY_PROBE: 'extra checks only' })[groupFilter]}` : ''}`}
               </span>
               <span className={`hidden md:inline text-xs ${muted}`}>Arrow keys move, R runs the selected test</span>
             </div>

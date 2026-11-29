@@ -190,6 +190,9 @@ test('the network-filtering pattern yields a neutral note for the score surfaces
   };
   const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun });
   assert.equal(s.networkNote.title, 'Signs of network-level filtering in this run');
+  assert.match(s.networkNote.short, /2 of 3 ad and tracker servers could not be reached/);
+  assert.match(s.networkNote.short, /cannot tell which/);
+  assert.match(s.networkNote.short, /cannot rule out a server problem/);
   assert.match(s.networkNote.body, /2 of 3 ad and tracker servers could not be reached/);
   assert.match(s.networkNote.body, /3 of 3 ordinary control servers answered/);
   assert.match(s.networkNote.body, /cannot tell which one/);

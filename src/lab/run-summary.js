@@ -16,30 +16,36 @@ const UNMEASURED_REASONS = {
 // answered). Never says a blocker caused it, and never names a product.
 export function networkNoteFromReachability(reachability) {
   if (!reachability || reachability.state !== 'some_unreachable') return null;
+  const counts =
+    `${reachability.unreachable} of ${reachability.measured} ad and tracker servers could not be reached ` +
+    `while ${reachability.controlsReached} of ${reachability.controlsTotal} ordinary control servers answered.`;
   return {
     title: 'Signs of network-level filtering in this run',
+    short: `${counts} Consistent with network-level filtering; this page cannot tell which, and cannot rule out a server problem.`,
     body:
-      `${reachability.unreachable} of ${reachability.measured} ad and tracker servers could not be reached ` +
-      `while ${reachability.controlsReached} of ${reachability.controlsTotal} ordinary control servers answered. ` +
+      `${counts} ` +
       'A DNS filter, VPN, firewall or request-blocking extension can cause this. This page cannot tell which one, ' +
       'and cannot rule out a server problem. The test-probe score does not measure this kind of filtering.'
   };
 }
 
-// Same note, computed from stored results for surfaces that do not build a full run summary.
-export function buildNetworkNote({ resultsMap = {}, registry = [], lastRun } = {}) {
+// Reachability summary for the most recent run only (probes outside that run never leak in).
+export function buildLastRunReachability({ resultsMap = {}, registry = [], lastRun } = {}) {
   const inRun = new Set(lastRun?.testIds || []);
   const probes = registry
     .filter((t) => t.metricGroup === 'EXPLORATORY_PROBE' && inRun.has(t.id) && resultsMap[t.id]?.status)
     .map((t) => ({ id: t.id, name: plainTestName(t), status: resultsMap[t.id].status }));
-  return networkNoteFromReachability(
-    summarizeReachability({
-      probes,
-      controls: lastRun?.controls,
-      cancelled: Boolean(lastRun?.cancelled),
-      timeoutMs: lastRun?.timeoutMs
-    })
-  );
+  return summarizeReachability({
+    probes,
+    controls: lastRun?.controls,
+    cancelled: Boolean(lastRun?.cancelled),
+    timeoutMs: lastRun?.timeoutMs
+  });
+}
+
+// Same note, computed from stored results for surfaces that do not build a full run summary.
+export function buildNetworkNote(args = {}) {
+  return networkNoteFromReachability(buildLastRunReachability(args));
 }
 
 // One verdict, shared by the Results screen, the run summary, and the share card.
