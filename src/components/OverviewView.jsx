@@ -23,6 +23,7 @@ export default function OverviewView({
   setActiveTab,
   envDiagnostics,
   scoreSummary,
+  networkNote = null,
   surface,
   subSurface,
   muted,
@@ -69,10 +70,18 @@ export default function OverviewView({
             <div className={`p-4 sm:p-5 rounded-sm border ${surface}`} role="status">
               <p className="text-sm">
                 {partial && <strong className="font-semibold">Partial result. </strong>}
-                Your last run scored <strong className="font-semibold">{scoreSummary.overallScore}/100</strong>, based on{' '}
-                {scoreSummary.eligibleTotalTests} of {scoreSummary.maxScoredTests} scored tests.
+                Test-probe score: <strong className="font-semibold">{scoreSummary.overallScore}/100</strong> ({scoreSummary.eligibleTotalTests} of{' '}
+                {scoreSummary.maxScoredTests} scored tests).
                 {partial && ' Run the full test before relying on this number.'}
               </p>
+              <p className={`mt-2 text-sm leading-relaxed ${muted}`}>
+                The scored probes use this site's own addresses; network-level filtering is not part of this score.
+              </p>
+              {networkNote && (
+                <p className="mt-2 text-sm">
+                  <strong className="font-semibold">Network reachability (not scored):</strong> {networkNote.short}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('results')}

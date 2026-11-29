@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunSummary, buildShareText, scoreVerdict } from '../src/lab/run-summary.js';
+import { buildNetworkNote, buildRunSummary, buildShareText, scoreVerdict } from '../src/lab/run-summary.js';
 
 const registry = [
   { id: 'DSP-01', name: 'Leaderboard', metricGroup: 'AD_TRACKER_BLOCKING' },
@@ -165,4 +165,81 @@ test('a cancelled run reports a stopped reachability state in the summary', () =
   const reg = [{ id: 'E0', metricGroup: 'EXPLORATORY_PROBE' }];
   const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap: {}, registry: reg, lastRun: { cancelled: true, controls: [{ reached: false }, { reached: false }, { reached: false }] } });
   assert.equal(s.reachability.state, 'stopped');
+});
+
+test('the network-filtering pattern yields a neutral note for the score surfaces', () => {
+  const reg = [
+    { id: 'DSP-01', metricGroup: 'AD_TRACKER_BLOCKING' },
+    { id: 'X1', metricGroup: 'EXPLORATORY_PROBE' },
+    { id: 'X2', metricGroup: 'EXPLORATORY_PROBE' },
+    { id: 'X3', metricGroup: 'EXPLORATORY_PROBE' }
+  ];
+  const resultsMap = {
+    'DSP-01': { status: 'ALLOWED' },
+    X1: { status: 'REQUEST_FAILED_CAUSE_UNKNOWN' },
+    X2: { status: 'REQUEST_FAILED_CAUSE_UNKNOWN' },
+    X3: { status: 'ALLOWED' }
+  };
+  const lastRun = {
+    testIds: reg.map((t) => t.id),
+    controls: [
+      { id: 'c1', host: 'one.example', reached: true },
+      { id: 'c2', host: 'two.example', reached: true },
+      { id: 'c3', host: 'three.example', reached: true }
+    ]
+  };
+  const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun });
+  assert.equal(s.networkNote.title, 'Signs of network-level filtering in this run');
+  assert.match(s.networkNote.short, /2 of 3 ad and tracker servers could not be reached/);
+  assert.match(s.networkNote.short, /cannot tell which/);
+  assert.match(s.networkNote.short, /cannot rule out a server problem/);
+  assert.match(s.networkNote.body, /2 of 3 ad and tracker servers could not be reached/);
+  assert.match(s.networkNote.body, /3 of 3 ordinary control servers answered/);
+  assert.match(s.networkNote.body, /cannot tell which one/);
+  assert.match(s.networkNote.body, /cannot rule out a server problem/);
+  assert.match(s.networkNote.body, /does not measure this kind of filtering/);
+  assert.doesNotMatch(s.networkNote.body, /blocker is (active|working)|confirmed blocking/i);
+});
+
+test('no network note without the pattern: missing controls, cancelled run, or nothing unreachable', () => {
+  const reg = [
+    { id: 'X1', metricGroup: 'EXPLORATORY_PROBE' },
+    { id: 'X2', metricGroup: 'EXPLORATORY_PROBE' },
+    { id: 'X3', metricGroup: 'EXPLORATORY_PROBE' }
+  ];
+  const failed = { X1: { status: 'REQUEST_FAILED_CAUSE_UNKNOWN' }, X2: { status: 'REQUEST_FAILED_CAUSE_UNKNOWN' }, X3: { status: 'REQUEST_FAILED_CAUSE_UNKNOWN' } };
+  const controls = [
+    { id: 'c1', host: 'one.example', reached: true },
+    { id: 'c2', host: 'two.example', reached: true }
+  ];
+  // Quick check style run: no control servers recorded.
+  assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: reg.map((t) => t.id) } }), null);
+  // Stopped run: reachability is not interpreted.
+  assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: reg.map((t) => t.id), controls, cancelled: true } }), null);
+  // Everything reached: no filtering pattern.
+  const reached = { X1: { status: 'ALLOWED' }, X2: { status: 'ALLOWED' }, X3: { status: 'ALLOWED' } };
+  assert.equal(buildNetworkNote({ resultsMap: reached, registry: reg, lastRun: { testIds: reg.map((t) => t.id), controls } }), null);
+  // Probes from an earlier run do not leak into a later run that did not execute them.
+  assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: ['DSP-01'], controls } }), null);
+  // Sparse failures: one unreachable of ten with healthy controls is not the pattern.
+  const sparseReg = Array.from({ length: 10 }, (_, i) => ({ id: `E${i}`, metricGroup: 'EXPLORATORY_PROBE' }));
+  const sparse = {};
+  sparseReg.forEach((t, i) => { sparse[t.id] = { status: i === 0 ? 'REQUEST_FAILED_CAUSE_UNKNOWN' : 'ALLOWED' }; });
+  assert.equal(buildNetworkNote({ resultsMap: sparse, registry: sparseReg, lastRun: { testIds: sparseReg.map((t) => t.id), controls } }), null);
+  // Healthy controls are required: two of three controls down makes failures uninterpretable.
+  const weakControls = [
+    { id: 'c1', host: 'one.example', reached: true },
+    { id: 'c2', host: 'two.example', reached: false },
+    { id: 'c3', host: 'three.example', reached: false }
+  ];
+  assert.equal(buildNetworkNote({ resultsMap: failed, registry: reg, lastRun: { testIds: reg.map((t) => t.id), controls: weakControls } }), null);
+});
+
+test('unmeasured entries keep the specific recorded outcome after the generic reason', () => {
+  const resultsMap = { 'DSP-01': { status: 'INCONCLUSIVE', actualOutcome: 'window.open is not the native function, but the popunder trigger element stayed visible.' } };
+  const s = buildRunSummary({ scoreSummary: summaryOf(), resultsMap, registry, lastRun: { testIds: ['DSP-01'] } });
+  assert.equal(
+    s.unmeasured[0].reason,
+    'The page could not tell whether it was blocked. Detail: window.open is not the native function, but the popunder trigger element stayed visible.'
+  );
 });
