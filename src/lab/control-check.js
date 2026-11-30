@@ -1,12 +1,11 @@
-const CONTROL_MIN_TIMEOUT_MS = 4000;
-
 const pageVisibility = () =>
   typeof document !== 'undefined' && document.visibilityState ? document.visibilityState : 'unknown';
 
 /**
  * Neutral same-origin request that must succeed before a first-party probe result can mean anything.
- * One failed attempt is retried once with a longer limit, because a slow or briefly interrupted mobile
- * connection is not evidence about filtering. Every outcome says how long it took, how many attempts
+ * One failed attempt is retried once with the same limit the probes use, so a brief mobile interruption is
+ * not evidence about filtering, while a control slower than the probes is still reported as unmeasured
+ * instead of making slow-network probe results look comparable. Every outcome says how long it took, how many attempts
  * were made and whether the page was in the background, so an unmeasured test explains itself.
  */
 export async function verifyNeutralSameOriginControl(testId, abortSignal, timeoutMs = 1800, fetchImpl) {
@@ -14,7 +13,7 @@ export async function verifyNeutralSameOriginControl(testId, abortSignal, timeou
     return { ok: false, detail: 'navigator.onLine === false (offline)' };
   }
   const doFetch = fetchImpl || ((url, init) => fetch(url, init));
-  const limit = Math.max(timeoutMs, CONTROL_MIN_TIMEOUT_MS);
+  const limit = timeoutMs;
   const maxAttempts = 2;
   let hiddenSeen = pageVisibility() === 'hidden';
   let lastErrorName = '';

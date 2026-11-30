@@ -39,28 +39,70 @@ test('two failures stay unmeasured, name the error and never claim blocking', as
   assert.match(r.detail, /cannot attribute failure to adblocking/);
 });
 
-test('control gives a slow connection more time than a short probe limit', async () => {
-  let aborted = false;
+test('control slower than the limit is NOT widened: it stays unmeasured with the elapsed time', async () => {
   const slow = (url, { signal }) =>
     new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve({ status: 200 }), 400);
       signal.addEventListener('abort', () => {
-        aborted = true;
-        const e = new Error('a');
-        e.name = 'AbortError';
-        reject(e);
+        clearTimeout(t);
+        reject(Object.assign(new Error('a'), { name: 'AbortError' }));
       });
-      setTimeout(() => resolve({ status: 200 }), 2200);
     });
-  const r = await verifyNeutralSameOriginControl('TPA-05', undefined, 1800, slow);
-  assert.equal(r.ok, true);
-  assert.equal(aborted, false);
+  const r = await verifyNeutralSameOriginControl('TPA-05', undefined, 40, slow);
+  assert.equal(r.ok, false);
+  assert.equal(r.attempts, 2);
+  assert.match(r.detail, /AbortError/);
+  assert.match(r.detail, /limit 40 ms each/);
+  assert.ok(r.elapsedMs >= 70 && r.elapsedMs < 300, `elapsed ${r.elapsedMs}`);
 });
 
-test('user abort propagates', async () => {
+test('user abort during the first attempt propagates without a retry', async () => {
   const ac = new AbortController();
-  const f = (url, { signal }) =>
-    new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('a'), { name: 'AbortError' }))));
+  let calls = 0;
+  const f = (url, { signal }) => {
+    calls += 1;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('a'), { name: 'AbortError' }))));
+  };
   const p = verifyNeutralSameOriginControl('X', ac.signal, 1800, f);
   ac.abort();
   await assert.rejects(p, { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
+test('user abort between attempts propagates and makes no third request', async () => {
+  const ac = new AbortController();
+  let calls = 0;
+  const f = async () => {
+    calls += 1;
+    if (calls === 1) throw Object.assign(new Error('x'), { name: 'TypeError' });
+    ac.abort();
+    throw Object.assign(new Error('a'), { name: 'AbortError' });
+  };
+  await assert.rejects(verifyNeutralSameOriginControl('X', ac.signal, 1800, f), { name: 'AbortError' });
+  assert.equal(calls, 2);
+});
+
+test('a hidden page is named in the failure detail', async () => {
+  const prev = globalThis.document;
+  globalThis.document = { visibilityState: 'hidden' };
+  try {
+    const r = await verifyNeutralSameOriginControl('X', undefined, 1800, fail('TypeError'));
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /page was in the background/);
+  } finally {
+    if (prev === undefined) delete globalThis.document;
+    else globalThis.document = prev;
+  }
+});
+
+test('a visible page is not blamed', async () => {
+  const prev = globalThis.document;
+  globalThis.document = { visibilityState: 'visible' };
+  try {
+    const r = await verifyNeutralSameOriginControl('X', undefined, 1800, fail('TypeError'));
+    assert.doesNotMatch(r.detail, /background/);
+  } finally {
+    if (prev === undefined) delete globalThis.document;
+    else globalThis.document = prev;
+  }
 });
