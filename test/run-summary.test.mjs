@@ -269,7 +269,7 @@ test('weak verdict headline follows the counts, not only the weighted score', ()
 });
 
 test('weak verdict never prints undefined or NaN when counts are missing', () => {
-  const r = scoreVerdict({ eligibleTotalTests: 10, maxScoredTests: 35, overallScore: 20 });
+  const r = scoreVerdict({ eligibleTotalTests: 34, maxScoredTests: 35, overallScore: 20 });
   assert.doesNotMatch(r.body, /undefined|NaN/);
   assert.doesNotMatch(r.title, /undefined|NaN/);
 });
