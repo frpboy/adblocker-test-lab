@@ -186,7 +186,17 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
     simple.push(`Privacy settings: ${privacyOn.length} of ${privacy.length} checked ${privacyOn.length === 1 ? 'is' : 'are'} on.`);
   }
 
+  const connectionFailed = lastRun?.connectionCheck?.ok === false;
+  if (connectionFailed) {
+    simple.push(
+      `This browser could not reach this site reliably at the start of the run (${lastRun.connectionCheck.detail.replace(/;? ?cannot attribute failure to adblocking\.$/, '')}), so tests that depend on it were not run and are left out of the score.`
+    );
+  }
+
   const nextSteps = [];
+  if (connectionFailed) {
+    nextSteps.push('Run the test again when the connection is steady. A slow or interrupted connection can look the same as filtering, so these tests do not say anything about your blocker.');
+  }
   if (scored.length && !scoredFilteringSeen) {
     nextSteps.push('None of the scored probes were blocked. They run on this site\'s own address, so network-level filtering is not measured by them. The extra checks show what happened to requests to third-party servers. If you expected on-page blocking, confirm your blocker is on for this site.');
   } else if (scoredFilteringSeen && cosmeticWeak) {
@@ -219,6 +229,7 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
     scoredUnmeasured,
     otherUnmeasured,
     scoredFilteringSeen,
+    connectionFailed,
     reachability,
     networkNote: networkNoteFromReachability(reachability),
     privacyOn,

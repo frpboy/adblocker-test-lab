@@ -273,3 +273,25 @@ test('weak verdict never prints undefined or NaN when counts are missing', () =>
   assert.doesNotMatch(r.body, /undefined|NaN/);
   assert.doesNotMatch(r.title, /undefined|NaN/);
 });
+
+test('a failed start-of-run connection check is stated in the run summary and never blamed on a blocker', () => {
+  const reg = [
+    { id: 'DSP-01', metricGroup: 'AD_TRACKER_BLOCKING' },
+    { id: 'TPA-01', metricGroup: 'AD_TRACKER_BLOCKING' }
+  ];
+  const resultsMap = {
+    'DSP-01': { status: 'ALLOWED' },
+    'TPA-01': { status: 'INCONCLUSIVE', actualOutcome: 'not run' }
+  };
+  const lastRun = {
+    testIds: ['DSP-01', 'TPA-01'],
+    connectionCheck: { ok: false, detail: 'Neutral same-origin control failed (AbortError) on 2 attempts over 5005 ms (limit 2500 ms each); cannot attribute failure to adblocking.' }
+  };
+  const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun });
+  assert.equal(s.connectionFailed, true);
+  assert.ok(s.simple.some((l) => /could not reach this site reliably at the start of the run/.test(l)));
+  assert.ok(s.nextSteps.some((l) => /do not say anything about your blocker/.test(l)));
+  const ok = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun: { ...lastRun, connectionCheck: { ok: true, detail: 'fine' } } });
+  assert.equal(ok.connectionFailed, false);
+  assert.ok(!ok.simple.some((l) => /start of the run/.test(l)));
+});

@@ -59,6 +59,7 @@ Before adding a test, document all of the following in its registry record:
 1. The exact behavior measured.
 2. A neutral control and the expected outcome.
    The neutral same-origin request is retried once with the same limit the probes use (a control slower than the probes stays unmeasured, so slow networks are never made to look comparable), and an unmeasured result records the error name, attempts, elapsed time and whether the page was in the background, so a slow or interrupted mobile connection explains itself instead of silently leaving tests unmeasured.
+   Each run also does one connection check at the start. If it fails, the tests that depend on this site (the five that use the neutral control) are not run. They are recorded as INCONCLUSIVE with the reason, so the run finishes quickly and scoring and classification do not change. Tests that do not depend on this site still run. A short failure at the start of a run can therefore leave more tests unmeasured than before.
 3. Whether the resource is first-party controlled, exploratory external, or capability-only.
 4. Alternative explanations for the observation.
 5. Whether it may affect the authoritative score and why.

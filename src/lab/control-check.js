@@ -59,3 +59,36 @@ export async function verifyNeutralSameOriginControl(testId, abortSignal, timeou
     }; cannot attribute failure to adblocking.`
   };
 }
+
+// Test types that need the neutral same-origin request to work before their result means anything.
+export const CONTROL_GATED_TYPES = new Set([
+  'url_pattern_probe',
+  'pixel_probe',
+  'script_tag_probe',
+  'xhr_pattern_probe',
+  'monetag_isolated_block'
+]);
+
+export const runNeedsConnectionCheck = (tests = []) => tests.some((t) => CONTROL_GATED_TYPES.has(t.type));
+
+/**
+ * One check at the start of a run. When it fails, the tests that depend on the lab's own site are not
+ * started: they would each wait out the same stalled connection, add load to it, and end up unmeasured
+ * anyway. Classification is unchanged: they are INCONCLUSIVE, never blocked, and left out of the score.
+ */
+export async function checkRunConnection({ signal, timeoutMs, verify = verifyNeutralSameOriginControl, fetchImpl } = {}) {
+  const r = await verify('RUN-START', signal, timeoutMs, fetchImpl);
+  return { ok: Boolean(r.ok), detail: r.detail, elapsedMs: r.elapsedMs ?? null, attempts: r.attempts ?? null };
+}
+
+/** Per-test control: reuses a failed start-of-run check instead of repeating the wait. */
+export async function controlForTest(shared, verify) {
+  if (shared && shared.ok === false) {
+    return {
+      ok: false,
+      skipped: true,
+      detail: `${shared.detail} This test was not run because the connection check at the start of the run failed, so it could not be measured. Run it again when the connection is stable.`
+    };
+  }
+  return verify();
+}
