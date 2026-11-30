@@ -28,6 +28,8 @@ import {
   FileText,
   Zap
 } from 'lucide-react';
+import { verifyNeutralSameOriginControl } from './src/lab/control-check.js';
+export { verifyNeutralSameOriginControl };
 import { calculateBenchmarkScore as calculateExtractedBenchmarkScore } from './src/lab/scoring.js';
 import { generateHtmlReport as generateExtractedHtmlReport, formatCsvField as formatExtractedCsvField } from './src/lab/reporting.js';
 import RealAdsStressLab from './src/lab/real-ads/RealAdsStressLab.jsx';
@@ -1382,38 +1384,6 @@ export async function checkFirstPartyFixtureServer(abortSignal) {
     return { available: false, mode: 'CLIENT_ONLY_STATIC' };
   } catch {
     return { available: false, mode: 'CLIENT_ONLY_STATIC' };
-  }
-}
-
-export async function verifyNeutralSameOriginControl(testId, abortSignal, timeoutMs = 1800) {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return { ok: false, detail: 'navigator.onLine === false (offline)' };
-  }
-  try {
-    const controller = new AbortController();
-    const onUserAbort = () => controller.abort();
-    abortSignal?.addEventListener('abort', onUserAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    const res = await fetch(`/?adshield_neutral_ctrl=${encodeURIComponent(testId)}`, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller.signal
-    });
-    clearTimeout(timer);
-    abortSignal?.removeEventListener('abort', onUserAbort);
-    return {
-      ok: true,
-      detail: `Neutral same-origin control resolved (HTTP ${res.status}).`
-    };
-  } catch (err) {
-    if (abortSignal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    return {
-      ok: false,
-      detail: `Neutral same-origin control failed (${err?.name || 'NetworkError'}); cannot attribute failure to adblocking.`
-    };
   }
 }
 
