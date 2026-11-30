@@ -245,12 +245,31 @@ test('unmeasured entries keep the specific recorded outcome after the generic re
 });
 
 test('weak verdict headline follows the counts, not only the weighted score', () => {
-  const base = { eligibleTotalTests: 34, maxScoredTests: 35 };
-  const many = scoreVerdict({ ...base, overallScore: 46, passedCount: 15, failedCount: 16 });
-  assert.equal(many.tone, 'weak');
-  assert.doesNotMatch(many.title, /^Most scored probes weren't blocked/);
-  assert.match(many.title, /scored probes/);
-  assert.match(many.body, /15 of 34 scored test probes were blocked outright, 3 partly, 16 not at all/);
-  const none = scoreVerdict({ ...base, overallScore: 0, passedCount: 0, failedCount: 34 });
-  assert.equal(none.title, "Most scored probes weren't blocked");
+  const v = (eligibleTotalTests, passedCount, failedCount, overallScore = 40) =>
+    scoreVerdict({ eligibleTotalTests, maxScoredTests: 35, overallScore, passedCount, failedCount });
+  const FEWER = 'Fewer than half of the scored probes were fully blocked';
+  const MOST = "Most scored probes weren't blocked";
+  const MANY = 'Many scored probes were not fully blocked';
+
+  // Rahul's 1DM+ run: 15 blocked, 3 partial, 16 not blocked of 34.
+  const run = v(34, 15, 16, 46);
+  assert.equal(run.tone, 'weak');
+  assert.equal(run.title, FEWER);
+  assert.match(run.body, /^15 of 34 scored test probes were blocked outright, 3 partly, 16 not at all\./);
+
+  assert.equal(v(34, 0, 34, 0).title, MOST); // all not blocked
+  assert.equal(v(35, 0, 35, 0).title, MOST);
+  assert.equal(v(35, 17, 18).title, MOST); // 18 of 35 is a majority
+  assert.equal(v(34, 16, 17).title, FEWER); // tie on not blocked (17 of 34) is not "most"
+  assert.equal(v(34, 17, 17).title, MANY); // exactly half blocked is not "fewer than half"
+  assert.equal(v(34, 3, 3).title, FEWER); // partial-heavy: 28 partial
+  assert.match(v(34, 3, 3).body, /3 of 34 scored test probes were blocked outright, 28 partly, 3 not at all/);
+  assert.equal(v(34, 17, 0).title, MANY); // half blocked, rest partial, weighted score still under 50
+  assert.equal(v(35, 18, 5).title, MANY);
+});
+
+test('weak verdict never prints undefined or NaN when counts are missing', () => {
+  const r = scoreVerdict({ eligibleTotalTests: 10, maxScoredTests: 35, overallScore: 20 });
+  assert.doesNotMatch(r.body, /undefined|NaN/);
+  assert.doesNotMatch(r.title, /undefined|NaN/);
 });
