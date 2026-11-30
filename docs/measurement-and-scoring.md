@@ -58,6 +58,7 @@ Before adding a test, document all of the following in its registry record:
 
 1. The exact behavior measured.
 2. A neutral control and the expected outcome.
+   The neutral same-origin request is retried once with a limit of at least 4 s, and an unmeasured result records the error name, attempts, elapsed time and whether the page was in the background, so a slow or interrupted mobile connection explains itself instead of silently leaving tests unmeasured.
 3. Whether the resource is first-party controlled, exploratory external, or capability-only.
 4. Alternative explanations for the observation.
 5. Whether it may affect the authoritative score and why.
