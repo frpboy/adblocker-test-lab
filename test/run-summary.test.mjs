@@ -243,3 +243,14 @@ test('unmeasured entries keep the specific recorded outcome after the generic re
     'The page could not tell whether it was blocked. Detail: window.open is not the native function, but the popunder trigger element stayed visible.'
   );
 });
+
+test('weak verdict headline follows the counts, not only the weighted score', () => {
+  const base = { eligibleTotalTests: 34, maxScoredTests: 35 };
+  const many = scoreVerdict({ ...base, overallScore: 46, passedCount: 15, failedCount: 16 });
+  assert.equal(many.tone, 'weak');
+  assert.doesNotMatch(many.title, /^Most scored probes weren't blocked/);
+  assert.match(many.title, /scored probes/);
+  assert.match(many.body, /15 of 34 scored test probes were blocked outright, 3 partly, 16 not at all/);
+  const none = scoreVerdict({ ...base, overallScore: 0, passedCount: 0, failedCount: 34 });
+  assert.equal(none.title, "Most scored probes weren't blocked");
+});

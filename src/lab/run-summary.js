@@ -79,10 +79,18 @@ export function scoreVerdict(scoreSummary) {
       body: `${failedCount} of ${eligibleTotalTests} scored test probes were not blocked.`
     };
   }
+  const explainer =
+    'The scored tests use made-up ad-like paths and page elements on this site (no real ads are loaded), so the score describes how this browser setup handled them, not how well it blocks ads on the web. If you use a blocker, check that it is on for this site and that element hiding is on, then run the test again. DNS or network-level blockers are not measured by the scored tests.';
+  // The weighted score can be under 50 while fewer than half of the probes got through, so the
+  // headline follows the plain counts: "most weren't blocked" only when most really weren't.
+  if (failedCount * 2 > eligibleTotalTests) {
+    return { tone: 'weak', title: "Most scored probes weren't blocked", body: explainer };
+  }
+  const partlyCount = Math.max(0, eligibleTotalTests - passedCount - failedCount);
   return {
     tone: 'weak',
-    title: "Most scored probes weren't blocked",
-    body: 'The scored tests use made-up ad-like paths and page elements on this site (no real ads are loaded), so the score describes how this browser setup handled them, not how well it blocks ads on the web. If you use a blocker, check that it is on for this site and that element hiding is on, then run the test again. DNS or network-level blockers are not measured by the scored tests.'
+    title: 'Few scored probes were fully blocked',
+    body: `${passedCount} of ${eligibleTotalTests} scored test probes were blocked outright, ${partlyCount} partly, ${failedCount} not at all. ${explainer}`
   };
 }
 
