@@ -71,24 +71,64 @@ export const CONTROL_GATED_TYPES = new Set([
 
 export const runNeedsConnectionCheck = (tests = []) => tests.some((t) => CONTROL_GATED_TYPES.has(t.type));
 
-/**
- * One check at the start of a run. When it fails, the tests that depend on the lab's own site are not
- * started: they would each wait out the same stalled connection, add load to it, and end up unmeasured
- * anyway. Classification is unchanged: they are INCONCLUSIVE, never blocked, and left out of the score.
- */
-export async function checkRunConnection({ signal, timeoutMs, verify = verifyNeutralSameOriginControl, fetchImpl } = {}) {
-  const r = await verify('RUN-START', signal, timeoutMs, fetchImpl);
-  return { ok: Boolean(r.ok), detail: r.detail, elapsedMs: r.elapsedMs ?? null, attempts: r.attempts ?? null };
-}
+export const CONNECTION_RECHECK_AFTER_MS = 4000;
 
-/** Per-test control: reuses a failed start-of-run check instead of repeating the wait. */
-export async function controlForTest(shared, verify) {
-  if (shared && shared.ok === false) {
-    return {
-      ok: false,
-      skipped: true,
-      detail: `${shared.detail} This test was not run because the connection check at the start of the run failed, so it could not be measured. Run it again when the connection is stable.`
-    };
-  }
-  return verify();
+/**
+ * One shared connection check per run. It starts alongside the tests, so tests that do not depend on the
+ * lab's own site are never held up by it. A gated test waits for it. If it failed, the test is not started
+ * (it would wait out the same stalled connection, add load to it, and end up unmeasured anyway), unless the
+ * failure is older than a few seconds: then one shared re-check runs first, so a connection that recovered
+ * mid-run is not written off. Skipped tests are INCONCLUSIVE, never blocked, and stay out of the score.
+ */
+export function createConnectionGate({
+  signal,
+  timeoutMs,
+  verify = verifyNeutralSameOriginControl,
+  fetchImpl,
+  now = Date.now,
+  recheckAfterMs = CONNECTION_RECHECK_AFTER_MS
+} = {}) {
+  const state = { ok: null, detail: '', elapsedMs: null, attempts: null, checkedAt: 0, checks: 0, skipped: 0 };
+  let inflight = null;
+  const run = (id) => {
+    inflight = (async () => {
+      try {
+        const r = await verify(id, signal, timeoutMs, fetchImpl);
+        state.ok = Boolean(r.ok);
+        state.detail = r.detail || '';
+        state.elapsedMs = r.elapsedMs ?? null;
+        state.attempts = r.attempts ?? null;
+        state.checkedAt = now();
+        state.checks += 1;
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  };
+  return {
+    start() {
+      const p = run('RUN-START');
+      p.catch(() => {}); // a stopped run rejects; the gated tests see the same abort
+      return p;
+    },
+    async control(verifyOwn) {
+      if (inflight) await inflight;
+      if (state.ok === null || state.ok) return verifyOwn();
+      if (now() - state.checkedAt >= recheckAfterMs) {
+        await (inflight || run('RUN-RECHECK'));
+        if (state.ok) return verifyOwn();
+      }
+      state.skipped += 1;
+      return {
+        ok: false,
+        skipped: true,
+        detail: `${state.detail} This test was not run because the shared connection check for this run failed, so it could not be measured.`
+      };
+    },
+    snapshot() {
+      const { ok, elapsedMs, attempts, checks, skipped } = state;
+      return { ok, elapsedMs, attempts, checks, skipped };
+    }
+  };
 }

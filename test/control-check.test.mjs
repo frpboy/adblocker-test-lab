@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   verifyNeutralSameOriginControl,
-  checkRunConnection,
-  controlForTest,
+  createConnectionGate,
   runNeedsConnectionCheck,
   CONTROL_GATED_TYPES
 } from '../src/lab/control-check.js';
@@ -121,36 +120,72 @@ test('only tests that depend on the lab site trigger the start-of-run check', ()
   assert.equal(runNeedsConnectionCheck([]), false);
 });
 
-test('start-of-run check reports ok and failure with the same detail the per-test control uses', async () => {
-  const good = await checkRunConnection({ timeoutMs: 40, verify: (id, sig, t) => verifyNeutralSameOriginControl(id, sig, t, ok) });
-  assert.equal(good.ok, true);
-  const bad = await checkRunConnection({ timeoutMs: 40, verify: (id, sig, t) => verifyNeutralSameOriginControl(id, sig, t, fail('AbortError')) });
-  assert.equal(bad.ok, false);
-  assert.equal(bad.attempts, 2);
-  assert.match(bad.detail, /AbortError/);
-});
+const bad = (id, sig, t) => verifyNeutralSameOriginControl(id, sig, t, fail('AbortError'));
+const good = (id, sig, t) => verifyNeutralSameOriginControl(id, sig, t, ok);
 
-test('a failed start-of-run check skips the per-test wait and says why, without any request', async () => {
-  let calls = 0;
-  const verify = async () => {
-    calls += 1;
-    return { ok: true, detail: 'x' };
-  };
-  const r = await controlForTest({ ok: false, detail: 'Neutral same-origin control failed (AbortError) on 2 attempts over 5000 ms.' }, verify);
+test('a failed shared check skips fresh gated tests without any request and says why', async () => {
+  let own = 0;
+  const gate = createConnectionGate({ timeoutMs: 40, verify: bad });
+  await gate.start();
+  const r = await gate.control(async () => { own += 1; return { ok: true, detail: 'x' }; });
   assert.equal(r.ok, false);
   assert.equal(r.skipped, true);
-  assert.equal(calls, 0);
-  assert.match(r.detail, /not run because the connection check at the start of the run failed/);
-  assert.match(r.detail, /could not be measured/);
+  assert.equal(own, 0);
+  assert.match(r.detail, /AbortError/);
+  assert.match(r.detail, /not run because the shared connection check/);
+  assert.deepEqual(gate.snapshot(), { ok: false, elapsedMs: gate.snapshot().elapsedMs, attempts: 2, checks: 1, skipped: 1 });
 });
 
-test('a passing or missing start-of-run check leaves the per-test control exactly as before', async () => {
+test('a passing or never-started shared check leaves the per-test control exactly as before', async () => {
+  let own = 0;
+  const own1 = async () => { own += 1; return { ok: true, detail: 'per-test' }; };
+  const gate = createConnectionGate({ timeoutMs: 40, verify: good });
+  await gate.start();
+  assert.equal((await gate.control(own1)).detail, 'per-test');
+  assert.equal((await createConnectionGate({ verify: bad }).control(own1)).detail, 'per-test');
+  assert.equal(own, 2);
+  assert.equal(gate.snapshot().skipped, 0);
+});
+
+test('a stale failure is re-checked once, shared by concurrent tests, so a recovered connection is not written off', async () => {
+  let t = 0;
   let calls = 0;
-  const verify = async () => {
+  const verify = async (id) => {
     calls += 1;
-    return { ok: true, detail: 'per-test' };
+    return calls === 1 ? { ok: false, detail: 'down', attempts: 2, elapsedMs: 5000 } : { ok: true, detail: 'up' };
   };
-  assert.equal((await controlForTest({ ok: true, detail: 'x' }, verify)).detail, 'per-test');
-  assert.equal((await controlForTest(null, verify)).detail, 'per-test');
+  const gate = createConnectionGate({ verify, now: () => t, recheckAfterMs: 4000 });
+  await gate.start();
+  t = 1000;
+  assert.equal((await gate.control(async () => ({ ok: true, detail: 'own' }))).skipped, true);
+  t = 6000;
+  const [a, b] = await Promise.all([
+    gate.control(async () => ({ ok: true, detail: 'own-a' })),
+    gate.control(async () => ({ ok: true, detail: 'own-b' }))
+  ]);
+  assert.equal(a.detail, 'own-a');
+  assert.equal(b.detail, 'own-b');
   assert.equal(calls, 2);
+  assert.equal(gate.snapshot().ok, true);
+  assert.equal(gate.snapshot().skipped, 1);
+});
+
+test('a stale failure that is still failing keeps skipping and rechecks only once per window', async () => {
+  let t = 0;
+  let calls = 0;
+  const verify = async () => { calls += 1; return { ok: false, detail: 'down', attempts: 2, elapsedMs: 5000 }; };
+  const gate = createConnectionGate({ verify, now: () => t, recheckAfterMs: 4000 });
+  await gate.start();
+  t = 5000;
+  const rs = await Promise.all([1, 2, 3].map(() => gate.control(async () => ({ ok: true }))));
+  assert.ok(rs.every((r) => r.skipped));
+  assert.equal(calls, 2);
+  assert.equal(gate.snapshot().skipped, 3);
+});
+
+test('a stopped run rejects the same way the per-test control does', async () => {
+  const ctl = new AbortController();
+  ctl.abort();
+  const gate = createConnectionGate({ signal: ctl.signal, timeoutMs: 40, verify: bad });
+  await assert.rejects(gate.start(), /Abort/);
 });

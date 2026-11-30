@@ -285,13 +285,13 @@ test('a failed start-of-run connection check is stated in the run summary and ne
   };
   const lastRun = {
     testIds: ['DSP-01', 'TPA-01'],
-    connectionCheck: { ok: false, detail: 'Neutral same-origin control failed (AbortError) on 2 attempts over 5005 ms (limit 2500 ms each); cannot attribute failure to adblocking.' }
+    connectionCheck: { ok: false, attempts: 2, elapsedMs: 5005, checks: 1, skipped: 2 }
   };
   const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun });
   assert.equal(s.connectionFailed, true);
-  assert.ok(s.simple.some((l) => /could not reach this site reliably at the start of the run/.test(l)));
-  assert.ok(s.nextSteps.some((l) => /do not say anything about your blocker/.test(l)));
-  const ok = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun: { ...lastRun, connectionCheck: { ok: true, detail: 'fine' } } });
+  assert.ok(s.simple.some((l) => /connection check for this run could not reach this site \(2 attempts over 5005 ms\), so 2 tests that depend on it were not run/.test(l)));
+  assert.ok(s.nextSteps.some((l) => /If this repeats, the lab site may not be reachable from this browser/.test(l)));
+  const ok = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun: { ...lastRun, connectionCheck: { ok: true, checks: 1, skipped: 0 } } });
   assert.equal(ok.connectionFailed, false);
-  assert.ok(!ok.simple.some((l) => /start of the run/.test(l)));
+  assert.ok(!ok.simple.some((l) => /connection check for this run/.test(l)));
 });
