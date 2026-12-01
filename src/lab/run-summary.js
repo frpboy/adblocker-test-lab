@@ -186,7 +186,20 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
     simple.push(`Privacy settings: ${privacyOn.length} of ${privacy.length} checked ${privacyOn.length === 1 ? 'is' : 'are'} on.`);
   }
 
+  const connectionSkipped = lastRun?.connectionCheck?.skipped || 0;
+  const connectionFailed = connectionSkipped > 0;
+  if (connectionFailed) {
+    const cc = lastRun.connectionCheck;
+    const how = cc.attempts && cc.elapsedMs != null ? ` (${cc.attempts} attempts over ${cc.elapsedMs} ms)` : '';
+    simple.push(
+      `The connection check for this run could not reach this site${how}, so ${connectionSkipped} ${connectionSkipped === 1 ? 'test that depends' : 'tests that depend'} on it ${connectionSkipped === 1 ? 'was' : 'were'} not run and left out of the score.`
+    );
+  }
+
   const nextSteps = [];
+  if (connectionFailed) {
+    nextSteps.push('Run the test again. If this repeats, the lab site may not be reachable from this browser. A slow connection and a filter on this site can look alike, so these tests do not say which.');
+  }
   if (scored.length && !scoredFilteringSeen) {
     nextSteps.push('None of the scored probes were blocked. They run on this site\'s own address, so network-level filtering is not measured by them. The extra checks show what happened to requests to third-party servers. If you expected on-page blocking, confirm your blocker is on for this site.');
   } else if (scoredFilteringSeen && cosmeticWeak) {
@@ -219,6 +232,7 @@ export function buildRunSummary({ scoreSummary, resultsMap, registry, lastRun, n
     scoredUnmeasured,
     otherUnmeasured,
     scoredFilteringSeen,
+    connectionFailed,
     reachability,
     networkNote: networkNoteFromReachability(reachability),
     privacyOn,

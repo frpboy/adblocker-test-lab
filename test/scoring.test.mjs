@@ -81,3 +81,19 @@ test('splits the scored tests by what they observe and counts only measured ones
   assert.equal(byId.popup_behaviour.share, null, 'an unmeasured group has no percentage');
   assert.equal(byId.other, undefined, 'exploratory probes never appear in the scored groups');
 });
+
+test('tests skipped by the connection check are INCONCLUSIVE and never count as allowed or blocked', () => {
+  const reg = [
+    { id: 'C1', metricGroup: 'AD_TRACKER_BLOCKING', scoringCategory: 'core', audit: { scoringEligible: true } },
+    { id: 'C2', metricGroup: 'AD_TRACKER_BLOCKING', scoringCategory: 'core', audit: { scoringEligible: true } },
+    { id: 'C3', metricGroup: 'AD_TRACKER_BLOCKING', scoringCategory: 'core', audit: { scoringEligible: true } }
+  ];
+  const withSkips = calculateBenchmarkScore(
+    { C1: { status: 'BLOCKED' }, C2: { status: 'INCONCLUSIVE' }, C3: { status: 'INCONCLUSIVE' } },
+    [{ id: 'core', defaultWeight: 100 }],
+    reg
+  );
+  const alone = calculateBenchmarkScore({ C1: { status: 'BLOCKED' } }, [{ id: 'core', defaultWeight: 100 }], reg);
+  assert.equal(withSkips.overallScore, alone.overallScore);
+  assert.equal(withSkips.eligibleTotalTests, alone.eligibleTotalTests);
+});

@@ -273,3 +273,25 @@ test('weak verdict never prints undefined or NaN when counts are missing', () =>
   assert.doesNotMatch(r.body, /undefined|NaN/);
   assert.doesNotMatch(r.title, /undefined|NaN/);
 });
+
+test('a failed start-of-run connection check is stated in the run summary and never blamed on a blocker', () => {
+  const reg = [
+    { id: 'DSP-01', metricGroup: 'AD_TRACKER_BLOCKING' },
+    { id: 'TPA-01', metricGroup: 'AD_TRACKER_BLOCKING' }
+  ];
+  const resultsMap = {
+    'DSP-01': { status: 'ALLOWED' },
+    'TPA-01': { status: 'INCONCLUSIVE', actualOutcome: 'not run' }
+  };
+  const lastRun = {
+    testIds: ['DSP-01', 'TPA-01'],
+    connectionCheck: { ok: false, attempts: 2, elapsedMs: 5005, checks: 1, skipped: 2 }
+  };
+  const s = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun });
+  assert.equal(s.connectionFailed, true);
+  assert.ok(s.simple.some((l) => /connection check for this run could not reach this site \(2 attempts over 5005 ms\), so 2 tests that depend on it were not run/.test(l)));
+  assert.ok(s.nextSteps.some((l) => /If this repeats, the lab site may not be reachable from this browser/.test(l)));
+  const ok = buildRunSummary({ scoreSummary: summaryOf({ overallScore: 0 }), resultsMap, registry: reg, lastRun: { ...lastRun, connectionCheck: { ok: true, checks: 1, skipped: 0 } } });
+  assert.equal(ok.connectionFailed, false);
+  assert.ok(!ok.simple.some((l) => /connection check for this run/.test(l)));
+});

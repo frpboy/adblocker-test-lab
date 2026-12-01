@@ -28,7 +28,7 @@ import {
   FileText,
   Zap
 } from 'lucide-react';
-import { verifyNeutralSameOriginControl } from './src/lab/control-check.js';
+import { verifyNeutralSameOriginControl, createConnectionGate, runNeedsConnectionCheck } from './src/lab/control-check.js';
 export { verifyNeutralSameOriginControl };
 import { calculateBenchmarkScore as calculateExtractedBenchmarkScore } from './src/lab/scoring.js';
 import { generateHtmlReport as generateExtractedHtmlReport, formatCsvField as formatExtractedCsvField } from './src/lab/reporting.js';
@@ -2172,7 +2172,7 @@ export function runVerificationSuite() {
 
 export async function executeAuditedTest(
   testItem,
-  { sandboxStageEl, monetagStageEl, timeoutMs = 2500, retryCount = 0, abortSignal, fixtureServerAvailable = false }
+  { sandboxStageEl, monetagStageEl, timeoutMs = 2500, retryCount = 0, abortSignal, fixtureServerAvailable = false, connectionGate = null }
 ) {
   const startPerf = performance.now();
   const startTimeIso = new Date().toISOString();
@@ -2365,7 +2365,7 @@ export async function executeAuditedTest(
 
     // 2. Controlled First-Party URL Pattern Probes (with Live Neutral Control Check)
     if (testItem.type === 'url_pattern_probe') {
-      const ctrlCheck = await verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs);
+      const ctrlCheck = await (connectionGate ? connectionGate.control(() => verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs)) : verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs));
       if (!ctrlCheck.ok) {
         return createResult(
           RESULT_STATUS.INCONCLUSIVE,
@@ -2495,7 +2495,7 @@ export async function executeAuditedTest(
 
     // 4. Dual Pixel Probe (DOM + Path with Neutral Control)
     if (testItem.type === 'pixel_probe') {
-      const ctrlCheck = await verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs);
+      const ctrlCheck = await (connectionGate ? connectionGate.control(() => verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs)) : verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs));
       if (!ctrlCheck.ok) {
         return createResult(
           RESULT_STATUS.INCONCLUSIVE,
@@ -2843,7 +2843,7 @@ export async function executeAuditedTest(
 
     // 11. Script Tag Injection Probe (with Neutral Control Verification)
     if (testItem.type === 'script_tag_probe') {
-      const ctrlCheck = await verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs);
+      const ctrlCheck = await (connectionGate ? connectionGate.control(() => verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs)) : verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs));
       if (!ctrlCheck.ok) {
         return createResult(
           RESULT_STATUS.INCONCLUSIVE,
@@ -2939,7 +2939,7 @@ export async function executeAuditedTest(
 
     // 12. XMLHttpRequest Pattern Probe (with Neutral Control Verification)
     if (testItem.type === 'xhr_pattern_probe') {
-      const ctrlCheck = await verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs);
+      const ctrlCheck = await (connectionGate ? connectionGate.control(() => verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs)) : verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs));
       if (!ctrlCheck.ok) {
         return createResult(
           RESULT_STATUS.INCONCLUSIVE,
@@ -3148,7 +3148,7 @@ export async function executeAuditedTest(
         );
       }
 
-      const ctrlCheck = await verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs);
+      const ctrlCheck = await (connectionGate ? connectionGate.control(() => verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs)) : verifyNeutralSameOriginControl(testItem.id, abortSignal, timeoutMs));
       if (!ctrlCheck.ok) {
         return createResult(
           RESULT_STATUS.INCONCLUSIVE,
@@ -3430,6 +3430,9 @@ export default function App() {
         }
       };
 
+      const connectionGate = runNeedsConnectionCheck(testsToRun)
+        ? createConnectionGate({ signal: abortController.signal, timeoutMs })
+        : null;
       const worker = async () => {
         while (queue.length > 0) {
           while (pauseRunRef.current && !abortController.signal.aborted) {
@@ -3468,7 +3471,8 @@ export default function App() {
             timeoutMs,
             retryCount: 0,
             abortSignal: abortController.signal,
-            fixtureServerAvailable: fixtureServerStatus.available
+            fixtureServerAvailable: fixtureServerStatus.available,
+            connectionGate
           });
 
           completed++;
@@ -3484,6 +3488,7 @@ export default function App() {
       const controlsPromise = testsToRun.some((t) => t.type === 'external_domain_probe')
         ? runControls({ timeoutMs, signal: abortController.signal })
         : Promise.resolve(null);
+      connectionGate?.start();
       await Promise.all(Array.from({ length: workerCount }, () => worker()));
       const controlResults = await controlsPromise;
       flushPendingBatch();
@@ -3521,7 +3526,8 @@ export default function App() {
         timeoutMs,
         concurrency: workerCount,
         appVersion: APP_VERSION,
-        controls: controlResults
+        controls: controlResults,
+        connectionCheck: connectionGate ? connectionGate.snapshot() : null
       });
       notify(
         wasCancelled ? 'Run aborted immediately via AbortSignal.' : `Completed ${completed} diagnostic cases.`,

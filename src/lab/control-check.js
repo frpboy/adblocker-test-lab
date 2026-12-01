@@ -59,3 +59,76 @@ export async function verifyNeutralSameOriginControl(testId, abortSignal, timeou
     }; cannot attribute failure to adblocking.`
   };
 }
+
+// Test types that need the neutral same-origin request to work before their result means anything.
+export const CONTROL_GATED_TYPES = new Set([
+  'url_pattern_probe',
+  'pixel_probe',
+  'script_tag_probe',
+  'xhr_pattern_probe',
+  'monetag_isolated_block'
+]);
+
+export const runNeedsConnectionCheck = (tests = []) => tests.some((t) => CONTROL_GATED_TYPES.has(t.type));
+
+export const CONNECTION_RECHECK_AFTER_MS = 4000;
+
+/**
+ * One shared connection check per run. It starts alongside the tests, so tests that do not depend on the
+ * lab's own site are never held up by it. A gated test waits for it. If it failed, the test is not started
+ * (it would wait out the same stalled connection, add load to it, and end up unmeasured anyway), unless the
+ * failure is older than a few seconds: then one shared re-check runs first, so a connection that recovered
+ * mid-run is not written off. Skipped tests are INCONCLUSIVE, never blocked, and stay out of the score.
+ */
+export function createConnectionGate({
+  signal,
+  timeoutMs,
+  verify = verifyNeutralSameOriginControl,
+  fetchImpl,
+  now = Date.now,
+  recheckAfterMs = CONNECTION_RECHECK_AFTER_MS
+} = {}) {
+  const state = { ok: null, detail: '', elapsedMs: null, attempts: null, checkedAt: 0, checks: 0, skipped: 0 };
+  let inflight = null;
+  const run = (id) => {
+    inflight = (async () => {
+      try {
+        const r = await verify(id, signal, timeoutMs, fetchImpl);
+        state.ok = Boolean(r.ok);
+        state.detail = r.detail || '';
+        state.elapsedMs = r.elapsedMs ?? null;
+        state.attempts = r.attempts ?? null;
+        state.checkedAt = now();
+        state.checks += 1;
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  };
+  return {
+    start() {
+      const p = run('RUN-START');
+      p.catch(() => {}); // a stopped run rejects; the gated tests see the same abort
+      return p;
+    },
+    async control(verifyOwn) {
+      if (inflight) await inflight;
+      if (state.ok === null || state.ok) return verifyOwn();
+      if (now() - state.checkedAt >= recheckAfterMs) {
+        await (inflight || run('RUN-RECHECK'));
+        if (state.ok) return verifyOwn();
+      }
+      state.skipped += 1;
+      return {
+        ok: false,
+        skipped: true,
+        detail: `${state.detail} This test was not run because the shared connection check for this run failed, so it could not be measured.`
+      };
+    },
+    snapshot() {
+      const { ok, elapsedMs, attempts, checks, skipped } = state;
+      return { ok, elapsedMs, attempts, checks, skipped };
+    }
+  };
+}
